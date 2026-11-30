@@ -2,7 +2,7 @@
 
 Aplicação web mobile-first de gráficos e inteligência de mercado cripto, com tema claro e escuro.
 
-Não executa ordens e não é aconselhamento financeiro.
+Por defeito só analisa: não executa ordens e não é aconselhamento financeiro. Existe uma execução opcional e privada (só para as contas que o dono indicar, ver [Execução de ordens](#execução-de-ordens-privada-e-opcional)).
 
 ## Áreas
 
@@ -45,7 +45,7 @@ O seletor no topo escolhe a fonte do gráfico:
 - **Binance**: todos os pares USDT (com pesquisa), em tempo real por WebSocket.
 - **MetaTrader 5**: as velas da tua própria corretora, enviadas pelo EA `public/bridge/GrafictraderBridge.mq5` para `/api/mt5`.
   - A chave de ligação gera-se em Perfil > MetaTrader 5.
-  - O EA só lê preços: não envia ordens.
+  - O EA só lê preços: não envia ordens. (As ordens, quando ligadas, vão pelo MetaApi, não pelo EA.)
 
 No gráfico próprio (Lightweight Charts), o logótipo foi retirado. A atribuição exigida pela licença está por baixo do gráfico e em Perfil > Créditos.
 
@@ -125,6 +125,41 @@ Com `KV_REST_API_URL`/`KV_REST_API_TOKEN` configurados, as contas são reais:
 - as rotas de IA (`/api/analyze`, `/api/mechanics-ai`) exigem sessão válida.
 
 Sem Redis, o app funciona em **modo local**: o perfil (só o nome) fica no dispositivo e o ecrã de login avisa disso.
+
+## Execução de ordens (privada e opcional)
+
+No LIVE com a fonte **MetaTrader 5**, as contas listadas em `TRADE_EXEC_EMAILS` veem o botão **Operar neste gráfico**.
+Abre um ticket: COMPRAR/VENDER, lote, **stop loss obrigatório**, take profit opcional, e os níveis da IA já preenchidos.
+O stop e o alvo também se marcam tocando no gráfico. A ordem só sai no segundo toque ("Confirmar…"). As posições abertas aparecem no ticket, com "Fechar".
+
+A ordem vai para a conta MT5 por [MetaApi](https://metaapi.cloud) (REST) e aparece no MT5 do telemóvel como qualquer outra. Não há VPS nem EA a executar.
+A ponte de preços (EA `GrafictraderBridge`) continua só a ler preços.
+
+Travões, todos no servidor (`api/_lib/trade.js`):
+
+- Desligado por defeito: sem `METAAPI_TOKEN`, `METAAPI_ACCOUNT_ID` e `TRADE_EXEC_EMAILS`, nada acontece. Outras contas veem a função desligada e as rotas respondem 403.
+- Pedido de ordem só de sessão própria (cookie) e do mesmo site, com os Termos aceites.
+- Stop loss obrigatório, do lado certo do preço e a menos de 20% dele; lote múltiplo de 0,01 e até `TRADE_MAX_LOT` (0,10).
+- Limites: 6 ordens por minuto e `TRADE_MAX_PER_DAY` (20) por dia. Falha fechada: sem Redis, não há ordens.
+- Cada bilhete tem um identificador: o mesmo bilhete enviado duas vezes chega à corretora uma só vez.
+- Se o MetaApi não responde, a app diz que não sabe se a ordem entrou (e manda ver as posições), nunca "sucesso".
+- Registo das últimas 30 ordens por conta (`grafictrader:trade:log:<email>`).
+- O token do MetaApi nunca vai para o navegador.
+
+As rotas vivem dentro de `api/mt5.js` (`?action=trade-status`, `trade-order`, `trade-close`) porque a Vercel Hobby só permite 12 funções.
+
+| Variável | Para quê |
+| --- | --- |
+| `METAAPI_TOKEN` | Token do MetaApi (painel › API access) |
+| `METAAPI_ACCOUNT_ID` | ID da conta MT5 no MetaApi (fica "deployed") |
+| `METAAPI_REGION` | Opcional: região da conta, `new-york` (padrão), `london` ou `singapore` |
+| `METAAPI_BASE_URL` | Opcional: endereço completo `https://…`, se o painel mostrar outro |
+| `TRADE_EXEC_EMAILS` | Emails com execução ligada, separados por vírgula (o teu) |
+| `TRADE_MAX_LOT` | Opcional: lote máximo por ordem (0.1) |
+| `TRADE_MAX_PER_DAY` | Opcional: ordens por dia por conta (20) |
+
+Começa sempre por uma conta **demo**. Se a conta for de uma prop firm, confirma as regras: muitas proíbem execução por terceiros ou automação.
+Os Termos (`public/termos.html`) ainda dizem que o serviço não executa ordens; antes de abrir esta função a outros utilizadores, os Termos têm de mudar (e é preciso aconselhamento jurídico, porque executar ordens por conta de terceiros é atividade regulada em muitos países).
 
 ## Comportamento das IAs
 
@@ -255,7 +290,8 @@ api/                 funções serverless da Vercel
   _lib/quant/        estatística avançada, decisão, IA instrutora, veredito da foto
   instructor.js      /api/instructor (um ativo) e ?desk=1 (todos)
   global.js          /api/global: mercados mundiais, calendário, Fear & Greed
-  mt5.js             /api/mt5: ponte MetaTrader 5 (POST do EA, GET do app)
+  mt5.js             /api/mt5: ponte MetaTrader 5 (POST do EA, GET do app) e ?action=trade-* (ordens)
+  _lib/trade.js      execução de ordens via MetaApi, validação e travões
   watch.js           /api/watch: análise ao vivo de frames da corretora
   _lib/vision.js     chamadas à IA de visão (Gemini, fallback OpenAI)
 public/bridge/       EA MQL5 para ligar o MetaTrader 5
