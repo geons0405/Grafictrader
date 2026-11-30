@@ -3,6 +3,7 @@ import { $, $$, api, escapeHtml, fmtPrice, fmtPriceShort, fmtPct, fmtCompact, pa
 import { chartOptions, seriesOptions, onThemeChange, resolvedTheme } from '../lib/theme.js';
 import { market, setMarket, onMarketChange, intervalName, TV_SYMBOLS, FOREX_ASSETS, isForexSymbol } from '../lib/store.js';
 import { openSheet, closeSheet } from './sheet.js';
+import { initTrade, setTradeAvailable, tradeTick } from './trade.js';
 
 const POLL_MS = 5000;
 // Forex and gold come from Yahoo Finance, without a live socket: polled more gently.
@@ -49,10 +50,32 @@ function setConnection(label, live = false) {
   $('#liveDot').classList.toggle('on', live);
 }
 
-function showNotice(html) {
+// While the order ticket waits for a tap on the chart, the 3 s MT5 refresh must not wipe the prompt.
+let pickResolve = null;
+
+function showNotice(html, { force = false } = {}) {
+  if (pickResolve && !force) return;
   const el = $('#chartNotice');
   el.hidden = !html;
   el.innerHTML = html || '';
+}
+
+/** Resolves with the price the user taps on the chart, or null if they cancel. */
+function pickChartPrice() {
+  cancelPick();
+  return new Promise(resolve => {
+    pickResolve = resolve;
+    showNotice('Toca no gráfico, no preço que queres. <button type="button" class="link-btn" data-pick-cancel>Cancelar</button>', { force: true });
+    $('#chart')?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  });
+}
+
+function cancelPick() {
+  if (!pickResolve) return;
+  const resolve = pickResolve;
+  pickResolve = null;
+  showNotice('', { force: true });
+  resolve(null);
 }
 
 function ensureChart() {
@@ -66,6 +89,14 @@ function ensureChart() {
   });
   series = chart.addSeries(CandlestickSeries, seriesOptions(resolvedTheme()));
   markers = createSeriesMarkers(series, []);
+  chart.subscribeClick(param => {
+    if (!pickResolve || !param?.point) return;
+    const price = series.coordinateToPrice(param.point.y);
+    const resolve = pickResolve;
+    pickResolve = null;
+    showNotice('', { force: true });
+    resolve(Number.isFinite(price) ? price : null);
+  });
   onThemeChange(theme => {
     chart.applyOptions({ ...chartOptions(theme), layout: { ...chartOptions(theme).layout, attributionLogo: false } });
     series.applyOptions(seriesOptions(theme));
@@ -143,6 +174,7 @@ function renderQuote() {
   const feedName = plan?.chart === 'tv' ? 'TradingView' : plan?.fallback ? (plan.feed === 'mt5' ? 'MT5' : source || 'Binance') + ' (no lugar do TradingView)' : plan?.feed === 'mt5' ? (mt5Meta?.broker || 'MetaTrader 5') : (source || 'Binance');
   $('#chartMeta').textContent = feedName + ' · ' + intervalName(market.interval);
   if (instructor?.summary?.open && last) renderPnl(last.close);
+  tradeTick();
 }
 
 // The TradingView widget is rebuilt only when what it shows changes; rebuilding
@@ -549,6 +581,7 @@ async function startMt5(token) {
 
 async function load() {
   const token = ++loadToken;
+  cancelPick();
   closeSocket();
   clearTimeout(pollTimer);
   clearTimeout(instructorTimer);
@@ -565,6 +598,8 @@ async function load() {
   if (market.source === 'tradingview' && !isCryptoTv && !mt5Symbols.length) await refreshMt5Symbols();
   if (token !== loadToken) return;
   plan = computePlan();
+  // The order ticket exists only where the prices come from the user's own MT5.
+  setTradeAvailable(plan.feed === 'mt5');
 
   $('#assetLabel').textContent = assetLabel();
   $('#chart').hidden = plan.chart !== 'lw';
@@ -663,6 +698,22 @@ async function renderAssetList() {
 }
 
 export function initLive() {
+  initTrade({
+    context: () => ({
+      symbol: plan?.feed === 'mt5' ? plan.mt5Symbol : null,
+      bid: mt5Meta?.bid ?? null,
+      ask: mt5Meta?.ask ?? null,
+      last: candles.at(-1)?.close ?? null,
+      digits: mt5Meta?.digits ?? null,
+      live: Boolean(mt5Meta?.live),
+      canPick: plan?.chart === 'lw',
+      ai: instructor?.plan || null
+    }),
+    pickPrice: pickChartPrice
+  });
+  $('#chartNotice').addEventListener('click', event => {
+    if (event.target.closest('[data-pick-cancel]')) cancelPick();
+  });
   $('#assetPicker').onclick = () => {
     $('#assetSearch').value = '';
     $('#assetSheetTitle').textContent = market.source === 'binance' ? 'Mercados: cripto, forex e ouro' : market.source === 'tradingview' ? 'Ativos TradingView' : 'Símbolos do teu MT5';
@@ -704,6 +755,7 @@ export function activateLive() {
 export function deactivateLive() {
   active = false;
   loadToken++;
+  cancelPick();
   closeSocket();
   clearTimeout(pollTimer);
   clearTimeout(instructorTimer);

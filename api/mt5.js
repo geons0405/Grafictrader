@@ -3,6 +3,7 @@ import { getSessionUser, resolveBridgeKey } from './_lib/auth.js';
 import { rateLimit, sendRateLimited } from './_lib/rate-limit.js';
 import { clientIp } from './_lib/validate.js';
 import { instructorFromCandles } from './_lib/quant/service.js';
+import { tradeHandler } from './_lib/trade.js';
 
 // MetaTrader 5 bridge.
 //  POST /api/mt5  (from the GrafictraderBridge EA, header X-Bridge-Key)
@@ -130,6 +131,9 @@ export default async function handler(req, res) {
     return res.status(503).json({ ok: false, setupRequired: true, error: 'A ponte MetaTrader 5 precisa de contas no servidor (KV_REST_API_URL / KV_REST_API_TOKEN).' });
   }
   try {
+    // Order execution (MetaApi) shares this function: Vercel Hobby allows only 12.
+    const action = String(req.query?.action || '');
+    if (action.startsWith('trade-')) return await tradeHandler(req, res, action);
     if (req.method === 'POST') return await ingest(req, res);
     if (req.method === 'GET') return await read(req, res);
     return res.status(405).json({ ok: false, error: 'Método não permitido.' });

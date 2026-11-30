@@ -39,6 +39,9 @@
   "functions": {
     "api/instructor.js": {
       "maxDuration": 60
+    },
+    "api/mt5.js": {
+      "maxDuration": 30
     }
   }
 }

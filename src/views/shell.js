@@ -244,6 +244,7 @@ export const shellTemplate = `
       <div id="tvChart" class="chart tv-chart" hidden></div>
       <div id="chartNotice" class="chart-notice" hidden></div>
     </article>
+    <button class="btn btn-primary wide trade-open" type="button" id="tradeOpen" hidden><i data-lucide="send"></i>Operar neste gráfico</button>
 
     <article class="card instructor" id="instructor" aria-live="polite">
       <header class="card-head">
@@ -621,6 +622,31 @@ export const shellTemplate = `
       <header class="card-head"><b id="assetSheetTitle">Escolher ativo</b><button class="round-btn sm" type="button" data-close-sheet aria-label="Fechar"><i data-lucide="x"></i></button></header>
       <label class="search"><i data-lucide="search"></i><input id="assetSearch" type="search" placeholder="Procurar (ex.: BTC, EURUSD, ouro)" autocomplete="off" aria-label="Procurar ativo"></label>
       <div class="asset-list" id="assetList"></div>
+    </div>
+  </div>
+
+  <!-- TRADE TICKET (only for accounts listed in TRADE_EXEC_EMAILS, MetaTrader 5 feed) -->
+  <div class="sheet-backdrop" id="tradeSheet" hidden>
+    <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="tradeTitle">
+      <div class="sheet-grip"></div>
+      <header class="card-head"><b id="tradeTitle">Operar</b><button class="round-btn sm" type="button" data-close-sheet aria-label="Fechar"><i data-lucide="x"></i></button></header>
+      <p class="muted-line" id="tradeAccount">A ligar à conta…</p>
+      <div class="trade-quote"><b id="tradeSymbol">—</b><span id="tradePrice">—</span></div>
+      <div class="segmented" id="tradeSide" role="tablist" aria-label="Direção">
+        <button type="button" class="active" data-side="BUY">Comprar</button>
+        <button type="button" data-side="SELL">Vender</button>
+      </div>
+      <div class="trade-fields">
+        <div class="trade-field"><label><span>Lote</span><input id="tradeLot" type="number" inputmode="decimal" step="0.01" min="0.01" value="0.01"></label><small id="tradeLotMax"></small></div>
+        <div class="trade-field"><label><span>Stop loss (obrigatório)</span><input id="tradeSl" type="number" inputmode="decimal" step="any" placeholder="preço"></label><button class="btn btn-soft btn-sm" type="button" id="tradePickSl">No gráfico</button></div>
+        <div class="trade-field"><label><span>Take profit (opcional)</span><input id="tradeTp" type="number" inputmode="decimal" step="any" placeholder="preço"></label><button class="btn btn-soft btn-sm" type="button" id="tradePickTp">No gráfico</button></div>
+      </div>
+      <button class="btn btn-ghost btn-sm wide" type="button" id="tradeAi" hidden>Usar os níveis da IA</button>
+      <button class="btn btn-primary wide trade-send" type="button" id="tradeSend">Enviar ordem</button>
+      <p class="form-message" role="alert" id="tradeMessage"></p>
+      <small class="asset-group">Posições abertas</small>
+      <div id="tradePositions"><p class="muted-line">—</p></div>
+      <p class="fine-print">Ordem real na tua conta MetaTrader 5, enviada por ti. A IA orienta, não decide. Testa primeiro numa conta demo. Não é aconselhamento financeiro.</p>
     </div>
   </div>
 
